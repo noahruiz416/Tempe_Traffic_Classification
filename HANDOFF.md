@@ -15,6 +15,7 @@ The model is retrained on the city's current data and served by the API in `serv
 | Task | Branch | Who | Where it stands |
 | --- | --- | --- | --- |
 | Serve the model as an API | `claude/quirky-cerf-mo3bus` | Claude Code | The first version is pushed. That session was still working on 2026-12-27, so check the branch for newer commits. No pull request is open. |
+| Audit of the model, API and retraining workflow | `claude/sharp-maxwell-ig09au` | Claude Code | Started 2026-12-27, on top of `claude/quirky-cerf-mo3bus`. |
 
 ## Next
 
