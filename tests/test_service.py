@@ -147,6 +147,12 @@ def test_recent_reports_an_outage_and_retries_after_a_minute(monkeypatch, body):
     assert client.get("/live/recent").status_code == 200
 
 
+def test_recent_answers_when_the_city_left_the_severity_empty(monkeypatch):
+    city_replies(monkeypatch, lambda params: features([LIVE, LIVE | {"Injuryseverity": None}]))
+    crashes = client.get("/live/recent").json()["crashes"]
+    assert [crash["Injuryseverity"] for crash in crashes] == ["No Injury", None]
+
+
 def test_a_slow_city_service_does_not_block_the_other_routes(monkeypatch):
     calls = []
 
@@ -181,6 +187,7 @@ def test_recent_reports_a_timeout(monkeypatch):
 
 def test_download_must_match_the_citys_count(monkeypatch):
     monkeypatch.setattr(data, "PAGE", 2)
+    monkeypatch.setattr(data, "RETRY_SECONDS", 0)
     rows = [LIVE | {"OBJECTID": number} for number in range(3)]
 
     def city(rows, count):
@@ -201,6 +208,15 @@ def test_download_must_match_the_citys_count(monkeypatch):
     city_replies(monkeypatch, lambda params: {"count": 3, "features": [], "exceededTransferLimit": True})
     with pytest.raises(ValueError, match="no features"):
         data.all_crashes()
+
+
+def test_download_is_tried_again_while_the_city_updates_its_data(monkeypatch):
+    waits, counts = [], [2, 1]
+    monkeypatch.setattr(data.time, "sleep", waits.append)
+    city_replies(monkeypatch, lambda params: {"count": counts.pop(0)}
+                 if params.get("returnCountOnly") else features([LIVE | {"OBJECTID": 1}]))
+    assert len(data.all_crashes()) == 1
+    assert waits == [data.RETRY_SECONDS]
 
 
 def test_predict_lists_the_known_codes():
@@ -239,7 +255,7 @@ def test_a_much_worse_model_is_not_saved():
 
 def test_doubtful_data_is_not_trained_on():
     old = {"crashes": 100, "fatal_crashes": 10}
-    crashes = pd.DataFrame({"Totalfatalities": [1] * 10 + [0] * 90})
+    crashes = pd.DataFrame({"Totalfatalities": [1] * 10 + [0] * 90, "Incidentid": range(100)})
     fatal = crashes["Totalfatalities"] > 0
     train.check_data(old, crashes, fatal)
     with pytest.raises(SystemExit, match="crashes fell"):
@@ -247,7 +263,7 @@ def test_doubtful_data_is_not_trained_on():
     with pytest.raises(SystemExit, match="fatal_crashes fell"):
         train.check_data(old, crashes, fatal & (crashes.index > 5))
     # The city renames the code for new fatal crashes.
-    with pytest.raises(SystemExit, match="disagree"):
+    with pytest.raises(SystemExit, match=r"2 crashes were fatal, such as Incidentid \[10, 11\]"):
         train.check_data(old, crashes.assign(Totalfatalities=[1] * 12 + [0] * 88), fatal)
 
 
@@ -282,6 +298,12 @@ def test_predict_rejects_values_that_json_cannot_return(field, value):
     response = client.post("/predict", content=body, headers={"Content-Type": "application/json"})
     assert response.status_code == 422
     assert "input" not in response.json()["detail"][0]
+
+
+@pytest.mark.parametrize("content", [rb'{"\ud800": 1}', rb'"\ud800"', b"\xff\xfe"])
+def test_predict_rejects_a_body_that_an_answer_cannot_repeat(content):
+    response = client.post("/predict", content=content, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
 
 
 def test_key_protects_everything_but_health_and_docs(monkeypatch):

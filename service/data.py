@@ -1,4 +1,6 @@
 """Crash reports from the City of Tempe's live feature service."""
+import time
+
 import httpx
 import pandas as pd
 
@@ -8,6 +10,8 @@ from .features import RAW
 URL = ("https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/"
        "CrashDataReportforGISstory/FeatureServer/0/query")
 PAGE = 2000
+ATTEMPTS = 3
+RETRY_SECONDS = 60
 # With fewer daylight crashes than this, a year cannot show whether its times are UTC.
 MIN_DAYLIGHT = 100
 COLUMNS = {*RAW, "Incidentid", "Injuryseverity", "Totalfatalities"}
@@ -34,7 +38,18 @@ def _frame(features):
 
 
 def all_crashes():
-    """Every crash. Raises ValueError if the download does not match the city's own count."""
+    """Every crash. Tries again after a failure, since the city may be updating its data."""
+    for _ in range(ATTEMPTS - 1):
+        try:
+            return _download()
+        except (httpx.HTTPError, ValueError) as error:
+            print(f"Trying again in {RETRY_SECONDS} seconds: {error!r}")
+            time.sleep(RETRY_SECONDS)
+    return _download()
+
+
+def _download():
+    """Raises ValueError if the rows do not match the city's own count."""
     expected = _query(90, "count", returnCountOnly="true")["count"]
     features = []
     while True:

@@ -92,9 +92,11 @@ def check_data(old, crashes, fatal):
     for name, now in (("crashes", len(crashes)), ("fatal_crashes", int(fatal.sum()))):
         if now < old[name] * (1 - MAX_DATA_LOSS):
             raise SystemExit(f"Not saved: {name} fell from {old[name]} to {now}")
-    if (fatal != (crashes["Totalfatalities"] > 0)).any():
-        raise SystemExit("Not saved: Injuryseverity and Totalfatalities disagree on which "
-                         "crashes were fatal")
+    differ = crashes.loc[fatal != (crashes["Totalfatalities"] > 0), "Incidentid"]
+    if len(differ):
+        raise SystemExit("Not saved: Injuryseverity and Totalfatalities disagree on whether "
+                         f"{len(differ)} crashes were fatal, such as Incidentid "
+                         f"{differ.head(5).tolist()}. If Injuryseverity is right, use --force")
 
 
 def check_auc(old, new):

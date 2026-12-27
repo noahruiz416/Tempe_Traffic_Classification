@@ -32,9 +32,13 @@ Nothing is in progress.
 - The city renamed several codes around 2018 and 2019, such as `Intersection Related Non Interchange` to `Intersection Related 206`. Because of this, the model treats the old and new names as different.
 - The 2022 results are not directly comparable, because that model read UTC times as local time.
 - The saved 2022 model scores a recall of 0.77 on the saved 2022 test files, not the 0.90 in the model card. The test split was random, and it was probably drawn again after the model was described, though this is hard to tell from the files.
+- If one covered crash has a severity that contradicts its fatality count, every retraining stops until the city corrects it or somebody runs `python -m service.train --force` and commits the result. None of the 59,094 crashes did on 2026-12-27.
+- `/predict` reads a `DateTime` number as UTC, but the city's own numbers from 2025 on hold Arizona time. Send the time as text instead.
 - `requirements.txt` allows Starlette 0.38, where `request.url.path` depends on the Host header. Never use it for an access check.
 
 ## Log
+
+**2026-12-27, Claude Code, `claude/sharp-maxwell-ig09au`.** Reviewed the branch. The retraining now tries a failed download three times, because the city may update its data in the middle of one. If the severity and the fatality count disagree, the error names the crashes. `/live/recent` no longer answers 500 when a covered crash has no severity, and the model card now gives one consistent range for the repeated test on crashes from 2021 on. The cross-validation and later-crash metrics were reproduced with separate code. 60 tests passed, also with FastAPI 0.115.0 and Starlette 0.38.6.
 
 **2026-12-27, Claude Code, `claude/sharp-maxwell-ig09au`.** Added WRITING_STYLE.md, and revised the 2026 text in the README, the model card and this file to follow the owner's voice. No facts, numbers or code changed, and the owner's 2022 text is untouched. 55 tests passed.
 

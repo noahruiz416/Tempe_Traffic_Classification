@@ -165,7 +165,8 @@ def score_recent(crashes):
         "crashes": [
             {"Incidentid": int(row.Incidentid), "DateTime": row.DateTime.isoformat(),
              "StreetName": row.StreetName, "CrossStreet": row.CrossStreet,
-             "Injuryseverity": row.Injuryseverity,
+             # None, because a missing value arrives as NaN and JSON has no NaN.
+             "Injuryseverity": None if pd.isna(row.Injuryseverity) else row.Injuryseverity,
              "unknown_codes": [name for name in CODED if not is_known(name, getattr(row, name))],
              **score}
             for row, score in zip(covered.itertuples(), scores)],
