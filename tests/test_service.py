@@ -9,6 +9,7 @@ from service import app as app_module
 from service import data
 from service.features import FEATURES, RAW, build, eligible
 from service.model import undo_undersampling
+from service.train import check_auc
 
 client = TestClient(app_module.app)
 DATA = Path(__file__).parents[1] / "Data"
@@ -88,3 +89,11 @@ def test_recent_reports_an_outage(monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(
         200, json={"error": {"code": 400}}, request=httpx.Request("GET", url)))
     assert client.get("/live/recent").status_code == 502
+
+
+def test_a_much_worse_model_is_not_saved():
+    def info(auc):
+        return {"metrics": {"roc_auc": auc}}
+    check_auc(info(0.89), info(0.86))
+    with pytest.raises(SystemExit, match="Not saved"):
+        check_auc(info(0.89), info(0.7))

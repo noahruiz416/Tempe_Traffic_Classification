@@ -74,7 +74,9 @@ The trained model is in `service/artifacts`, so the API works without retraining
 - `estimated_fatal_probability` corrects that score to the real fatality rate. About 1 in 84 flagged crashes is fatal.
 
 ### Retrain on current data
-`python -m service.train` downloads every crash from the [city's live service](https://data.tempe.gov/datasets/0c333bd164d64d62aa0ee6f99b1ccf82_0/explore) (2012 to now), retrains, and rewrites `service/artifacts`. It takes under a minute. Restart the API afterwards.
+`python -m service.train` downloads every crash from the [city's live service](https://data.tempe.gov/datasets/0c333bd164d64d62aa0ee6f99b1ccf82_0/explore) (2012 to now), retrains, and rewrites `service/artifacts`. It takes about a minute.
+
+The `Retrain` workflow does this on the 28th of each month, runs the tests and commits the new model to the default branch. You can also start it from the Actions tab. It skips the commit when the city has added nothing, and fails without replacing the model if ROC AUC drops by more than 0.05. GitHub pauses scheduled workflows in public repositories after 60 days without activity, so re-enable it in the Actions tab if the city goes quiet. Redeploy the API to pick up a new model.
 
 ### Differences from the 2022 pipeline
 - **Time of day is corrected.** The city's timestamps are UTC through 2024 and Arizona time from 2025. The 2022 model read UTC as local time, so its `time_analysis` was 7 hours off. Training now detects which years are UTC.

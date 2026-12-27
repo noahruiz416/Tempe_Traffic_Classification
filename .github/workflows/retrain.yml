@@ -1,0 +1,36 @@
+name: Retrain
+
+on:
+  schedule:
+    - cron: "41 10 28 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: retrain
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m service.train
+      - run: python -m pytest -q tests
+      - name: Commit the new model
+        run: |
+          git add service/artifacts
+          if git diff --cached --quiet; then
+            echo "The model did not change"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Retrain the model on current data"
+          git push
