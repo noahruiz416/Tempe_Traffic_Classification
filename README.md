@@ -73,16 +73,26 @@ curl -H "X-API-Key: choose-a-long-random-value" http://localhost:8000/model
 | --- | --- |
 | `POST /predict` | Risk for one crash, using the city's field names. See `/docs` for the fields |
 | `GET /live/recent?limit=25` | Scores the city's newest crash reports, which it fetches at most every 5 minutes. Answers 502 when the city's service fails or takes over 10 seconds to respond |
-| `GET /model` | Metrics, training period and feature importance |
+| `GET /model` | Metrics, training period, known codes and feature importance |
 | `GET /health` | Status |
 
 - `risk_score` comes from the balanced training set, so it is not a probability. `flagged_high_risk` means 0.5 or more.
-- `estimated_fatal_probability` corrects that score to the real fatality rate. About 1 in 84 flagged crashes is fatal.
+- `estimated_fatal_probability` corrects that score for the balanced training set, but it runs low. In cross-validation it adds up to 105 fatal crashes where 126 happened, and on crashes since October 2020 to 36 where 49 happened. Use it to compare crashes, not as an exact rate.
+- About 1 in 84 flagged crashes is fatal.
+- The model describes a crash that has been reported and investigated. It cannot forecast crashes, and alcohol, drugs and violations may be recorded only after the outcome is known.
+
+### How good it is
+| Test | Fatal crashes | Recall | Precision | ROC AUC |
+| --- | --- | --- | --- | --- |
+| 5-fold cross-validation, all years | 126 | 0.79 (0.72 to 0.86) | 0.012 (0.010 to 0.014) | 0.89 (0.86 to 0.92) |
+| Trained on older crashes, tested on those since October 2020 | 49 | 0.78 (0.66 to 0.89) | 0.016 (0.011 to 0.021) | 0.88 (0.82 to 0.92) |
+
+The ranges are 95% bootstrap intervals. They leave out one more source of chance: training keeps only 126 of the 45,795 nonfatal crashes, and repeating the cross-validation with other random choices moved the ROC AUC by about 0.02. `GET /model` has the current figures.
 
 ### Retrain on current data
 `python -m service.train` downloads every crash from the [city's live service](https://data.tempe.gov/datasets/0c333bd164d64d62aa0ee6f99b1ccf82_0/explore) (2012 to now), retrains, and rewrites `service/artifacts`. It takes about a minute.
 
-The `Retrain` workflow does this on the 28th of each month, runs the tests and commits the new model to the default branch. You can also start it from the Actions tab. It skips the commit when the city has added nothing, and fails without replacing the model if ROC AUC drops by more than 0.05. GitHub pauses scheduled workflows in public repositories after 60 days without activity, so re-enable it in the Actions tab if the city goes quiet. Redeploy the API to pick up a new model.
+The `Retrain` workflow does this on the 28th of each month, runs the tests and commits the new model to the default branch. You can also start it from the Actions tab. It skips the commit when the city has added nothing. It fails without replacing the model if the download is incomplete, if more than 5% of the crashes or fatal crashes have disappeared, if the severity codes contradict the fatality counts, or if ROC AUC drops by more than 0.05 or below 0.8. GitHub pauses scheduled workflows in public repositories after 60 days without activity, so re-enable it in the Actions tab if the city goes quiet. Redeploy the API to pick up a new model.
 
 ### Differences from the 2022 pipeline
 - **Time of day is corrected.** The city's timestamps are UTC through 2024 and Arizona time from 2025. The 2022 model read UTC as local time, so its `time_analysis` was 7 hours off. Training now detects which years are UTC.

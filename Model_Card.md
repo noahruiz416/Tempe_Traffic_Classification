@@ -128,6 +128,10 @@ The model served by the API in `service`. Same features and algorithm as 1.0, wi
 - Time of day uses Arizona time. Version 1.0 read UTC timestamps as local time
 - Reports a probability corrected for undersampling
 
-5-fold cross validation: recall 0.79, precision 0.012, accuracy 0.82, ROC AUC 0.89
+5-fold cross validation: recall 0.79, precision 0.012, accuracy 0.82, ROC AUC 0.89 (95% interval 0.86 to 0.92)
 
-Both versions were compared on 13,519 crashes from 2021 on (48 fatal), with version 2.0 refit on earlier crashes only. ROC AUC was 0.87 for 2.0 and 0.84 for 1.0. With so few fatal crashes, that gap is uncertain.
+Both versions were compared on 13,519 crashes from 2021 on (48 fatal), with version 2.0 refit on earlier crashes only. ROC AUC was 0.87 for 2.0 and 0.84 for 1.0. With so few fatal crashes, that gap is uncertain. Repeating the test with ten random undersamples gave version 2.0 a ROC AUC between 0.86 and 0.88.
+
+Alcohol, drug and violation fields may be filled in after the outcome is known. Without them the ROC AUC on crashes from 2021 on fell from 0.85 to 0.83 (cross-validation: 0.89 to 0.87), so the model gains only a little from them.
+
+The estimated probabilities run low. In five cross-validation runs they added up to between 83 and 110 fatal crashes, where 126 happened.

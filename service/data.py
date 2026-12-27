@@ -8,6 +8,8 @@ from .features import RAW
 URL = ("https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/"
        "CrashDataReportforGISstory/FeatureServer/0/query")
 PAGE = 2000
+# With fewer daylight crashes than this, a year cannot show whether its times are UTC.
+MIN_DAYLIGHT = 100
 COLUMNS = {*RAW, "Incidentid", "Injuryseverity", "Totalfatalities"}
 
 
@@ -58,12 +60,18 @@ def utc_years(crashes):
 
     The city stored UTC through 2024 and Arizona time from 2025. The feed does not
     say which, but daylight crashes do: hours 3 to 11 are night in Tempe when read
-    as UTC, and include the morning when read as local time.
+    as UTC, and include the morning when read as local time. A year with too few of
+    them, such as one that has just begun, counts as the year before it.
     """
     daylight = crashes[crashes["Lightcondition"] == "Daylight"]
     morning = daylight["DateTime"].dt.hour.between(3, 11)
-    share = morning.groupby(daylight["DateTime"].dt.year).mean()
-    return [int(year) for year in share.index[share < 0.1]]
+    years, is_utc = [], False
+    for year, hours in morning.groupby(daylight["DateTime"].dt.year):
+        if len(hours) >= MIN_DAYLIGHT:
+            is_utc = hours.mean() < 0.1
+        if is_utc:
+            years.append(int(year))
+    return years
 
 
 def to_local_time(crashes, years):

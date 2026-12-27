@@ -3,15 +3,15 @@ import logging
 from pathlib import Path
 
 import httpx
+import numpy as np
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
 from service import app as app_module
-from service import data
-from service.features import FEATURES, RAW, build, eligible
+from service import data, train
+from service.features import CODED, FEATURES, build, code_list, eligible, known_codes
 from service.model import undo_undersampling
-from service.train import check_auc
 
 client = TestClient(app_module.app)
 DATA = Path(__file__).parents[1] / "Data"
@@ -56,6 +56,18 @@ def test_utc_years_are_detected_and_shifted(original_crashes):
     shifted = data.to_local_time(
         pd.DataFrame({"DateTime": pd.to_datetime(["2020-06-01 02:00", "2025-06-01 02:00"])}), years)
     assert shifted["DateTime"].dt.hour.tolist() == [19, 2]
+
+
+def test_a_year_that_has_just_begun_counts_as_the_year_before(original_crashes):
+    # Five daylight afternoon crashes say nothing about the time zone.
+    daylight = original_crashes[original_crashes["Lightcondition"] == "Daylight"]
+    early = daylight[daylight["DateTime"].dt.year == 2019].head(5).copy()
+    early["DateTime"] = pd.Timestamp("2026-01-02 14:00")
+    local = original_crashes.assign(
+        DateTime=original_crashes["DateTime"] - pd.Timedelta(hours=7) + pd.Timedelta(days=365 * 9))
+    assert data.utc_years(pd.concat([local[local["DateTime"].dt.year == 2025], early])) == []
+    early["DateTime"] = pd.Timestamp("2021-01-02 14:00")
+    assert data.utc_years(pd.concat([original_crashes, early]))[-1] == 2021
 
 
 def test_undersampling_correction():
@@ -152,12 +164,68 @@ def test_download_must_match_the_citys_count(monkeypatch):
         data.all_crashes()
 
 
+def test_known_codes_cover_both_units():
+    codes = known_codes(pd.DataFrame([CRASH | {
+        "AlcoholUse_Drv1": "Alcohol", "AlcoholUse_Drv2": "No Apparent Influence",
+        "DrugUse_Drv1": "Drugs", "DrugUse_Drv2": "Drugs"}]))
+    assert codes["AlcoholUse"] == ["Alcohol", "No Apparent Influence"]
+    assert set(codes) == {code_list(name) for name in CODED} == set(app_module.MODEL.info["codes"])
+
+
+def test_the_artifacts_come_from_one_training_run():
+    info = app_module.MODEL.info
+    classifier = app_module.MODEL._classifier
+    assert info["feature_importance"] == {
+        name: pytest.approx(value, abs=0.01) for name, value in
+        zip(classifier.feature_names_, classifier.get_feature_importance())}
+
+
 def test_a_much_worse_model_is_not_saved():
     def info(auc):
         return {"metrics": {"roc_auc": auc}}
-    check_auc(info(0.89), info(0.86))
+    train.check_auc(info(0.89), info(0.86))
     with pytest.raises(SystemExit, match="Not saved"):
-        check_auc(info(0.89), info(0.7))
+        train.check_auc(info(0.89), info(0.7))
+    with pytest.raises(SystemExit, match="Not saved"):
+        train.check_auc(info(0.82), info(0.79))
+
+
+def test_doubtful_data_is_not_trained_on():
+    old = {"crashes": 100, "fatal_crashes": 10}
+    crashes = pd.DataFrame({"Totalfatalities": [1] * 10 + [0] * 90})
+    fatal = crashes["Totalfatalities"] > 0
+    train.check_data(old, crashes, fatal)
+    with pytest.raises(SystemExit, match="crashes fell"):
+        train.check_data(old, crashes.head(90), fatal.head(90))
+    with pytest.raises(SystemExit, match="fatal_crashes fell"):
+        train.check_data(old, crashes, fatal & (crashes.index > 5))
+    # The city renames the code for new fatal crashes.
+    with pytest.raises(SystemExit, match="disagree"):
+        train.check_data(old, crashes.assign(Totalfatalities=[1] * 12 + [0] * 88), fatal)
+
+
+def test_measure():
+    y = pd.Series([1] * 20 + [0] * 980)
+    scores = np.r_[np.linspace(0.3, 0.9, 20), np.linspace(0, 0.6, 980)]
+    metrics = train.measure(y, scores, scores / 10)
+    for name, (low, high) in metrics["interval_95"].items():
+        assert low < metrics[name] < high
+    assert metrics["fatal_crashes"] == 20
+    assert metrics["estimated_fatal_crashes"] == pytest.approx(scores.sum() / 10, abs=0.1)
+
+
+def test_later_crashes_are_never_trained_on(monkeypatch):
+    when = pd.Series(pd.to_datetime(["2023", "2020", "2021", "2022", "2019"] * 2, format="%Y"))
+    x, y = pd.DataFrame({"row": range(10)}), pd.Series([1, 1, 0, 0, 0, 0, 0, 1, 1, 0])
+    seen = {}
+
+    def held_out(x, y, train_rows, test_rows):
+        seen.update(train=when.iloc[train_rows].max(), test=when.iloc[test_rows].min())
+        return np.linspace(0, 1, len(test_rows)), np.zeros(len(test_rows))
+    monkeypatch.setattr(train, "held_out", held_out)
+    monkeypatch.setattr(train, "measure", lambda y, scores, probabilities: {})
+    assert train.measure_later(x, y, when) == {"from": "2022-01-01", "crashes": 3}
+    assert seen["train"] <= seen["test"]
 
 
 @pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400"])

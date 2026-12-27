@@ -6,6 +6,9 @@ TEXT = ["StreetName", "CrossStreet", "JunctionRelation", "Collisionmanner", "Lig
         "Traveldirection_Two", "Unitaction_Two", "Violation1_Drv2"]
 RAW = TEXT + ["DateTime", "Unittype_One", "Unittype_Two", "Age_Drv1", "Age_Drv2",
               "AlcoholUse_Drv1", "AlcoholUse_Drv2", "DrugUse_Drv1", "DrugUse_Drv2"]
+# Fields that hold a code from a fixed list, unlike street names.
+CODED = [name for name in RAW if name not in
+         ("StreetName", "CrossStreet", "DateTime", "Age_Drv1", "Age_Drv2")]
 CATEGORICAL = TEXT + ["Car_Involved", "Pedalcyclist_Involved", "Pedestrian_Involved", "Driverless",
                       "drugs_involved", "alcohol_involved", "time_analysis"]
 FEATURES = CATEGORICAL + ["median_age"]
@@ -22,6 +25,18 @@ def eligible(crashes):
         & (complete["Age_Drv1"] < 100) & (complete["Age_Drv2"] < 100)
     )
     return complete[keep]
+
+
+def code_list(name):
+    """Both units use one list, so Unittype_One and Unittype_Two are both under Unittype."""
+    return name.rsplit("_", 1)[0]
+
+
+def known_codes(crashes):
+    codes = {}
+    for name in CODED:
+        codes.setdefault(code_list(name), set()).update(crashes[name].unique())
+    return {name: sorted(values) for name, values in codes.items()}
 
 
 def build(crashes):
