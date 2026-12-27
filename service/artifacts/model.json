@@ -1,0 +1,254 @@
+{
+  "metrics": {
+    "recall": 0.7937,
+    "precision": 0.0119,
+    "accuracy": 0.8186,
+    "roc_auc": 0.8919,
+    "interval_95": {
+      "recall": [
+        0.7177,
+        0.8609
+      ],
+      "precision": [
+        0.0095,
+        0.0143
+      ],
+      "roc_auc": [
+        0.8636,
+        0.9165
+      ]
+    },
+    "fatal_crashes": 126,
+    "estimated_fatal_crashes": 104.5
+  },
+  "metrics_on_later_crashes": {
+    "from": "2020-10-02",
+    "crashes": 13777,
+    "recall": 0.7755,
+    "precision": 0.0159,
+    "accuracy": 0.8283,
+    "roc_auc": 0.8766,
+    "interval_95": {
+      "recall": [
+        0.6595,
+        0.8864
+      ],
+      "precision": [
+        0.0111,
+        0.0208
+      ],
+      "roc_auc": [
+        0.8236,
+        0.9219
+      ]
+    },
+    "fatal_crashes": 49,
+    "estimated_fatal_crashes": 36.0
+  },
+  "trained_at": "2026-12-27T00:50:21+00:00",
+  "source": "City of Tempe 1.08 Crash Data Report (detail)",
+  "crash_period": [
+    "2012-01-01",
+    "2026-05-01"
+  ],
+  "crashes": 45921,
+  "fatal_crashes": 126,
+  "nonfatal_kept_share": 0.002751392073370455,
+  "utc_years": [
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024
+  ],
+  "codes": {
+    "JunctionRelation": [
+      "117",
+      "16",
+      "201",
+      "202",
+      "203",
+      "204",
+      "205",
+      "206",
+      "255",
+      "97",
+      "Alley Access Related",
+      "Crossover Related",
+      "Driveway",
+      "Driveway Or Alley",
+      "Entrance Exit Ramp 205",
+      "Entrance Exit Ramp Interchange",
+      "Entrance Exit Ramp Non Interchange",
+      "Frontage Road Interchange",
+      "Frontage Road Non Interchange",
+      "Intersection 201",
+      "Intersection 4 Way 202",
+      "Intersection Interchange",
+      "Intersection Non Interchange",
+      "Intersection Other 204",
+      "Intersection Related 206",
+      "Intersection Related Interchange",
+      "Intersection Related Non Interchange",
+      "Intersection T Inter 203",
+      "Not Junction Related",
+      "Other",
+      "Other Part Of Interchange",
+      "Railway Grade Crossing",
+      "Thru Roadway",
+      "Unknown",
+      "Unknown Non Interchange"
+    ],
+    "Collisionmanner": [
+      "ANGLE (Front To Side)(Other Than Left Turn)",
+      "Angle - Other Than Left Turn 2",
+      "Head On",
+      "Left Turn",
+      "Other",
+      "Rear End",
+      "Rear To Rear",
+      "Rear To Side",
+      "Sideswipe Opposite Direction",
+      "Sideswipe Same Direction",
+      "U Turn",
+      "Unknown"
+    ],
+    "Lightcondition": [
+      "Dark Lighted",
+      "Dark Not Lighted",
+      "Dark Unknown Lighting",
+      "Dawn",
+      "Daylight",
+      "Dusk"
+    ],
+    "Weather": [
+      "Blowing Sand Soil Dirt",
+      "Clear",
+      "Cloudy",
+      "Fog Smog Smoke",
+      "Other",
+      "Rain",
+      "Severe Crosswinds",
+      "Sleet Hail Freezing Rain Or Drizzle",
+      "Unknown"
+    ],
+    "SurfaceCondition": [
+      "Dry",
+      "Mud Dirt Gravel",
+      "Snow",
+      "Unknown",
+      "Water Standing Moving",
+      "Wet"
+    ],
+    "Traveldirection": [
+      "255",
+      "East",
+      "North",
+      "Northeast",
+      "Northwest",
+      "South",
+      "Southeast",
+      "Southwest",
+      "Unknown",
+      "West"
+    ],
+    "Unitaction": [
+      "Avoiding Vehicle Object Pedestrian",
+      "Backing",
+      "Changing Lanes",
+      "Crossing Road",
+      "Driverless Moving Vehicle",
+      "Entering Parking Position",
+      "Getting On Or Off Vehicle",
+      "Going Straight Ahead",
+      "Improperly Parked",
+      "Leaving Parking Position",
+      "Lying",
+      "Making Left Turn",
+      "Making Right Turn",
+      "Making U Turn",
+      "Negotiating A Curve",
+      "Other",
+      "Overtaking Passing",
+      "Properly Parked",
+      "Slowing In Trafficway",
+      "Standing",
+      "Stopped In Trafficway",
+      "Unknown",
+      "Walking Against Traffic",
+      "Walking With Traffic",
+      "Working On Or Pushing Vehicle"
+    ],
+    "Violation1": [
+      "Aggressive Driving",
+      "Did Not Use Crosswalk",
+      "Disregarded Pavement Markings",
+      "Disregarded Traffic Signal",
+      "Drove Left Of Center Line",
+      "Drove Rode In Opposing Traffic Lane",
+      "Electronic Communications Device",
+      "Exceeded Lawful Speed",
+      "Failed To Keep In Proper Lane",
+      "Failed To Yield Right Of Way",
+      "Followed Too Closely",
+      "Inattention Distraction",
+      "Knowingly Operated With Faulty Missing Equipment",
+      "Made Improper Turn",
+      "No Improper Action",
+      "Other",
+      "Other Unsafe Passing",
+      "Passed In No Passing Zone",
+      "Ran Stop Sign",
+      "Required Motorcycle Safety Equipment Not Used",
+      "Speed To Fast For Conditions",
+      "Unknown",
+      "Unsafe Lane Change",
+      "Walked On Wrong Side Of Road",
+      "Wrong Way Driving"
+    ],
+    "Unittype": [
+      "Driver",
+      "Pedalcyclist",
+      "Pedestrian"
+    ],
+    "AlcoholUse": [
+      "Alcohol",
+      "No Apparent Influence"
+    ],
+    "DrugUse": [
+      "Drugs",
+      "No Apparent Influence"
+    ]
+  },
+  "feature_importance": {
+    "Collisionmanner": 24.56,
+    "median_age": 7.83,
+    "alcohol_involved": 7.06,
+    "Unitaction_Two": 6.68,
+    "Unitaction_One": 6.21,
+    "JunctionRelation": 6.17,
+    "Violation1_Drv1": 5.63,
+    "Traveldirection_Two": 5.57,
+    "Traveldirection_One": 4.89,
+    "StreetName": 4.22,
+    "time_analysis": 4.14,
+    "Pedestrian_Involved": 3.81,
+    "Lightcondition": 3.63,
+    "Weather": 3.19,
+    "SurfaceCondition": 2.28,
+    "Violation1_Drv2": 2.03,
+    "CrossStreet": 1.56,
+    "drugs_involved": 0.29,
+    "Pedalcyclist_Involved": 0.25,
+    "Car_Involved": 0.01,
+    "Driverless": 0.0
+  }
+}

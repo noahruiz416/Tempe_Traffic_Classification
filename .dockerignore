@@ -1,0 +1,6 @@
+.git
+.cache
+Data
+Prototypes
+*.ipynb
+__pycache__

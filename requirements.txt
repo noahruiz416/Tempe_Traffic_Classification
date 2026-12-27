@@ -1,0 +1,7 @@
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+httpx>=0.27,<1
+pandas>=2.2,<4
+scikit-learn>=1.5,<2
+imbalanced-learn>=0.13,<1
+catboost>=1.2.7,<2
