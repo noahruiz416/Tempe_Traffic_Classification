@@ -71,8 +71,8 @@ curl -H "X-API-Key: choose-a-long-random-value" http://localhost:8000/model
 
 | Route | Purpose |
 | --- | --- |
-| `POST /predict` | Risk for one crash, using the city's field names. See `/docs` for the fields |
-| `GET /live/recent?limit=25` | Scores the city's newest crash reports, which it fetches at most every 5 minutes. Answers 502 when the city's service fails or takes over 10 seconds to respond |
+| `POST /predict` | Risk for one crash, using the city's field names. See `/docs` for the fields and `/model` for the codes each one accepts. An unknown code is refused with 422 |
+| `GET /live/recent?limit=25` | Scores the city's newest crash reports, which it fetches at most every 5 minutes. Answers 502 when the city's service fails or takes over 10 seconds to respond. A crash with a code that is newer than the model is still scored, and `unknown_codes` names the field |
 | `GET /model` | Metrics, training period, known codes and feature importance |
 | `GET /health` | Status |
 

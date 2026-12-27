@@ -86,7 +86,9 @@ def test_predict_converts_offsets_to_arizona_time():
     assert client.post("/predict", json=in_utc).json() == client.post("/predict", json=CRASH).json()
 
 
-@pytest.mark.parametrize("change", [{"Age_Drv1": 255}, {"Weather": None}, {"typo": 1}])
+@pytest.mark.parametrize("change", [{"Age_Drv1": 255}, {"Weather": None}, {"typo": 1},
+                                    {"Weather": "clear"}, {"DrugUse_Drv1": "Yes"}, {"StreetName": ""},
+                                    {"Collisionmanner": "Single Vehicle"}])
 def test_predict_rejects_bad_input(change):
     assert client.post("/predict", json=CRASH | change).status_code == 422
 
@@ -121,6 +123,13 @@ def test_recent_scores_covered_crashes_only_and_caches_them(monkeypatch):
     assert [crash["Incidentid"] for crash in body["crashes"]] == [1]
     assert client.get("/live/recent").json()["fetched"] == 3
     assert len(calls) == 1
+
+
+def test_recent_scores_and_marks_a_code_that_the_city_added(monkeypatch):
+    city_replies(monkeypatch, lambda params: features([LIVE, LIVE | {"Weather": "Haboob"}]))
+    known, new = client.get("/live/recent").json()["crashes"]
+    assert (known["unknown_codes"], new["unknown_codes"]) == ([], ["Weather"])
+    assert 0 <= new["risk_score"] <= 1
 
 
 @pytest.mark.parametrize("body", [
@@ -162,6 +171,14 @@ def test_download_must_match_the_citys_count(monkeypatch):
     city_replies(monkeypatch, lambda params: {"count": 3, "features": [], "exceededTransferLimit": True})
     with pytest.raises(ValueError, match="no features"):
         data.all_crashes()
+
+
+def test_predict_lists_the_known_codes():
+    # Drugs were never recorded for the second driver, but both units share one list.
+    assert client.post("/predict", json=CRASH | {"DrugUse_Drv2": "Drugs"}).status_code == 200
+    error = client.post("/predict", json=CRASH | {"Weather": "clear"}).json()["detail"][0]
+    assert error["loc"] == ["body", "Weather"]
+    assert "Clear, Cloudy" in error["msg"]
 
 
 def test_known_codes_cover_both_units():
@@ -228,7 +245,7 @@ def test_later_crashes_are_never_trained_on(monkeypatch):
     assert seen["train"] <= seen["test"]
 
 
-@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400"])
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400", '"\\ud800"'])
 @pytest.mark.parametrize("field", ["Age_Drv1", "DateTime", "Weather", "typo"])
 def test_predict_rejects_values_that_json_cannot_return(field, value):
     body = json.dumps(CRASH | {field: "@"}).replace('"@"', value)

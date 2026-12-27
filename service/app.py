@@ -12,10 +12,10 @@ from fastapi import FastAPI, HTTPException, Query, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import APIKeyHeader
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime, field_validator
 
 from .data import recent_crashes, to_local_time
-from .features import eligible
+from .features import CODED, code_list, eligible
 from .model import FatalityModel
 
 logger = logging.getLogger(__name__)
@@ -57,14 +57,18 @@ async def invalid_request(request, error):
     return Response(json.dumps({"detail": detail}), 422, media_type="application/json")
 
 
+def is_known(name, code):
+    return code in MODEL.info["codes"][code_list(name)]
+
+
 class Crash(BaseModel):
-    """One two-unit crash, with the city's field names and category values."""
+    """One two-unit crash, with the city's field names and codes. GET /model lists the codes."""
     model_config = ConfigDict(extra="forbid")
 
     DateTime: AwareDatetime | NaiveDatetime = Field(
         description="Arizona time unless it carries an offset")
-    StreetName: str
-    CrossStreet: str
+    StreetName: str = Field(min_length=1)
+    CrossStreet: str = Field(min_length=1)
     JunctionRelation: str
     Collisionmanner: str
     Lightcondition: str
@@ -84,6 +88,15 @@ class Crash(BaseModel):
     Violation1_Drv2: str
     AlcoholUse_Drv2: str = "No Apparent Influence"
     DrugUse_Drv2: str = "No Apparent Influence"
+
+    @field_validator(*CODED)
+    @classmethod
+    def must_be_known(cls, value, info):
+        # The model would silently score a misspelled code as if it were a rare one.
+        if not is_known(info.field_name, value):
+            known = MODEL.info["codes"][code_list(info.field_name)]
+            raise ValueError(f"unknown code. The known codes are: {', '.join(known)}")
+        return value
 
 
 @app.get("/health")
@@ -117,7 +130,11 @@ def cached_recent_crashes():
 
 @app.get("/live/recent", dependencies=KEYED)
 def recent(limit: int = Query(25, ge=1, le=MAX_LIVE)):
-    """Fetch the city's newest crash reports and score those the model covers."""
+    """Score the city's newest crash reports that the model covers.
+
+    unknown_codes names the fields with a code that is newer than the model, which weakens
+    the score. The next retraining learns it.
+    """
     try:
         crashes = cached_recent_crashes().head(limit)
     except (httpx.HTTPError, KeyError, ValueError) as error:
@@ -131,6 +148,8 @@ def recent(limit: int = Query(25, ge=1, le=MAX_LIVE)):
         "crashes": [
             {"Incidentid": int(row.Incidentid), "DateTime": row.DateTime.isoformat(),
              "StreetName": row.StreetName, "CrossStreet": row.CrossStreet,
-             "Injuryseverity": row.Injuryseverity, **score}
+             "Injuryseverity": row.Injuryseverity,
+             "unknown_codes": [name for name in CODED if not is_known(name, getattr(row, name))],
+             **score}
             for row, score in zip(covered.itertuples(), scores)],
     }
