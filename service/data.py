@@ -2,41 +2,55 @@
 import httpx
 import pandas as pd
 
+from .features import RAW
+
 # Layer 5 is named CrashDataReport_2026 but repeats every row of layer 0.
 URL = ("https://services.arcgis.com/lQySeXwbBg53XWDi/arcgis/rest/services/"
        "CrashDataReportforGISstory/FeatureServer/0/query")
 PAGE = 2000
+COLUMNS = {*RAW, "Incidentid", "Injuryseverity", "Totalfatalities"}
 
 
-def _query(**params):
+def _query(timeout, expect="features", **params):
     response = httpx.get(URL, params={
         "where": "1=1", "outFields": "*", "returnGeometry": "false", "f": "json", **params,
-    }, timeout=90)
+    }, timeout=timeout)
     response.raise_for_status()
     body = response.json()
     # ArcGIS reports errors in the body with a 200 status.
-    if "features" not in body:
-        raise ValueError(f"Tempe crash service error: {body.get('error')}")
+    if not isinstance(body, dict) or not body.get(expect):
+        raise ValueError(f"Tempe crash service returned no {expect}: {str(body)[:200]}")
     return body
 
 
 def _frame(features):
     crashes = pd.DataFrame([f["attributes"] for f in features])
+    if missing := COLUMNS - set(crashes.columns):
+        raise ValueError(f"Tempe crash service no longer sends {sorted(missing)}")
     crashes["DateTime"] = pd.to_datetime(crashes["DateTime"], unit="ms")
     return crashes
 
 
 def all_crashes():
+    """Every crash. Raises ValueError if the download does not match the city's own count."""
+    expected = _query(90, "count", returnCountOnly="true")["count"]
     features = []
     while True:
-        body = _query(orderByFields="OBJECTID", resultOffset=len(features), resultRecordCount=PAGE)
+        body = _query(90, orderByFields="OBJECTID", resultOffset=len(features),
+                      resultRecordCount=PAGE)
         features += body["features"]
         if not body.get("exceededTransferLimit"):
-            return _frame(features)
+            break
+    unique = len({f["attributes"]["OBJECTID"] for f in features})
+    if not len(features) == unique == expected:
+        raise ValueError(f"Partial download: {len(features)} rows, {unique} of them distinct, "
+                         f"but the city counts {expected}")
+    return _frame(features)
 
 
 def recent_crashes(limit):
-    return _frame(_query(orderByFields="DateTime DESC", resultRecordCount=limit)["features"])
+    body = _query(10, orderByFields="DateTime DESC", resultRecordCount=limit)
+    return _frame(body["features"])
 
 
 def utc_years(crashes):

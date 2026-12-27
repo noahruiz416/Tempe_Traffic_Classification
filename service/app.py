@@ -2,6 +2,7 @@
 import logging
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 
 import httpx
@@ -15,7 +16,10 @@ from .data import recent_crashes, to_local_time
 from .features import eligible
 from .model import FatalityModel
 
+logger = logging.getLogger(__name__)
 MODEL = FatalityModel()
+MAX_LIVE = 200
+LIVE_CACHE_SECONDS = 300
 OPEN_PATHS = {"/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 # The middleware checks the key. This only gives /docs its Authorize button.
 KEYED = [Security(APIKeyHeader(name="X-API-Key", auto_error=False))]
@@ -24,7 +28,7 @@ KEYED = [Security(APIKeyHeader(name="X-API-Key", auto_error=False))]
 @asynccontextmanager
 async def lifespan(app):
     if not os.environ.get("API_KEY"):
-        logging.getLogger(__name__).warning("API_KEY is not set, so anyone can call this API")
+        logger.warning("API_KEY is not set, so anyone can call this API")
     yield
 
 
@@ -89,12 +93,24 @@ def predict(crash: Crash):
     return MODEL.score(pd.DataFrame([row]))[0]
 
 
+_live = {"crashes": None, "expires": 0.0}
+
+
+def cached_recent_crashes():
+    """The newest crashes, fetched from the city at most once every LIVE_CACHE_SECONDS."""
+    if time.monotonic() >= _live["expires"]:
+        _live["crashes"] = recent_crashes(MAX_LIVE)
+        _live["expires"] = time.monotonic() + LIVE_CACHE_SECONDS
+    return _live["crashes"]
+
+
 @app.get("/live/recent", dependencies=KEYED)
-def recent(limit: int = Query(25, ge=1, le=200)):
+def recent(limit: int = Query(25, ge=1, le=MAX_LIVE)):
     """Fetch the city's newest crash reports and score those the model covers."""
     try:
-        crashes = recent_crashes(limit)
+        crashes = cached_recent_crashes().head(limit)
     except (httpx.HTTPError, KeyError, ValueError) as error:
+        logger.warning("Live crashes failed: %r", error)
         raise HTTPException(502, "The Tempe crash service is unavailable") from error
     covered = eligible(to_local_time(crashes, MODEL.info["utc_years"]))
     scores = MODEL.score(covered) if len(covered) else []

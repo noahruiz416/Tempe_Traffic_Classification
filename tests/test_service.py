@@ -78,23 +78,77 @@ def test_predict_rejects_bad_input(change):
     assert client.post("/predict", json=CRASH | change).status_code == 422
 
 
-def test_recent_scores_covered_crashes_only(monkeypatch):
-    row = CRASH | {"Incidentid": 1, "Injuryseverity": "No Injury", "AlcoholUse_Drv1": "Alcohol",
-                   "AlcoholUse_Drv2": "No Apparent Influence", "DrugUse_Drv1": "No Apparent Influence",
-                   "DrugUse_Drv2": "No Apparent Influence"}
-    frame = pd.DataFrame([row, row | {"Incidentid": 2, "Unittype_Two": None}])
-    frame["DateTime"] = pd.to_datetime(frame["DateTime"])
-    assert set(RAW) <= set(frame.columns)
-    monkeypatch.setattr(app_module, "recent_crashes", lambda limit: frame)
-    body = client.get("/live/recent").json()
+LIVE = CRASH | {"Incidentid": 1, "Injuryseverity": "No Injury", "Totalfatalities": 0,
+                "AlcoholUse_Drv1": "Alcohol", "AlcoholUse_Drv2": "No Apparent Influence",
+                "DrugUse_Drv1": "No Apparent Influence", "DrugUse_Drv2": "No Apparent Influence",
+                "DateTime": 1775082600000}
+
+
+def city_replies(monkeypatch, reply):
+    """Replace the city's service with reply(params), which returns a JSON body. Returns the calls."""
+    calls = []
+
+    def get(url, params, timeout):
+        calls.append(params)
+        return httpx.Response(200, json=reply(params), request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "get", get)
+    monkeypatch.setitem(app_module._live, "expires", 0.0)
+    return calls
+
+
+def features(rows):
+    return {"features": [{"attributes": row} for row in rows]}
+
+
+def test_recent_scores_covered_crashes_only_and_caches_them(monkeypatch):
+    calls = city_replies(monkeypatch, lambda params: features(
+        [LIVE, LIVE | {"Incidentid": 2, "Unittype_Two": None}, LIVE | {"Incidentid": 3}]))
+    body = client.get("/live/recent?limit=2").json()
     assert (body["fetched"], body["not_covered"]) == (2, 1)
-    assert body["crashes"][0]["Incidentid"] == 1
+    assert [crash["Incidentid"] for crash in body["crashes"]] == [1]
+    assert client.get("/live/recent").json()["fetched"] == 3
+    assert len(calls) == 1
 
 
-def test_recent_reports_an_outage(monkeypatch):
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(
-        200, json={"error": {"code": 400}}, request=httpx.Request("GET", url)))
+@pytest.mark.parametrize("body", [
+    {"error": {"code": 400}}, {"features": None}, {"features": []}, [], {"features": [{}]},
+    features([{name: value for name, value in LIVE.items() if name != "Weather"}])])
+def test_recent_reports_an_outage_and_does_not_cache_it(monkeypatch, body):
+    calls = city_replies(monkeypatch, lambda params: body)
     assert client.get("/live/recent").status_code == 502
+    assert client.get("/live/recent").status_code == 502
+    assert len(calls) == 2
+
+
+def test_recent_reports_a_timeout(monkeypatch):
+    def reply(params):
+        raise httpx.ReadTimeout("slow")
+    city_replies(monkeypatch, reply)
+    assert client.get("/live/recent").status_code == 502
+
+
+def test_download_must_match_the_citys_count(monkeypatch):
+    monkeypatch.setattr(data, "PAGE", 2)
+    rows = [LIVE | {"OBJECTID": number} for number in range(3)]
+
+    def city(rows, count):
+        def reply(params):
+            if params.get("returnCountOnly"):
+                return {"count": count}
+            start = params["resultOffset"]
+            page = rows[start:start + params["resultRecordCount"]]
+            return features(page) | {"exceededTransferLimit": start + len(page) < len(rows)}
+        return reply
+    city_replies(monkeypatch, city(rows, 3))
+    assert len(data.all_crashes()) == 3
+    for broken in (rows[:2], rows[:2] + rows[:1]):
+        city_replies(monkeypatch, city(broken, 3))
+        with pytest.raises(ValueError, match="Partial download"):
+            data.all_crashes()
+    # An empty page that claims there is more used to loop forever.
+    city_replies(monkeypatch, lambda params: {"count": 3, "features": [], "exceededTransferLimit": True})
+    with pytest.raises(ValueError, match="no features"):
+        data.all_crashes()
 
 
 def test_a_much_worse_model_is_not_saved():
