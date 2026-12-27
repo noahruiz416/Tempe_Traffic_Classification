@@ -16,6 +16,7 @@ python -m service.train         # downloads the city's data and rewrites service
 - Commit `service/artifacts/model.cbm` and `model.json` together. They must come from the same training run.
 - `risk_score` is not a probability, because the model trains on balanced classes. Use `estimated_fatal_probability` when a probability is needed.
 - Always convert timestamps with `to_local_time` in `service/data.py`. The city stored UTC through 2024 and Arizona time from 2025.
+- Set `API_KEY` to require an `X-API-Key` header on every route except those in `OPEN_PATHS` in `service/app.py`.
 - Fewer than 1% of crashes are fatal, so do not judge a model by accuracy. Report recall and precision together.
 - Leave the 2022 files as they are unless the owner asks. They record the original work.
 

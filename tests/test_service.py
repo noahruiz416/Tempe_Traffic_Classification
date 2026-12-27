@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,11 @@ CRASH = {
     "Unittype_Two": "Driver", "Age_Drv2": 40, "Traveldirection_Two": "South",
     "Unitaction_Two": "Stopped In Trafficway", "Violation1_Drv2": "No Improper Action",
 }
+
+
+@pytest.fixture(autouse=True)
+def no_key(monkeypatch):
+    monkeypatch.delenv("API_KEY", raising=False)
 
 
 @pytest.fixture(scope="module")
@@ -97,3 +103,29 @@ def test_a_much_worse_model_is_not_saved():
     check_auc(info(0.89), info(0.86))
     with pytest.raises(SystemExit, match="Not saved"):
         check_auc(info(0.89), info(0.7))
+
+
+def test_key_protects_everything_but_health_and_docs(monkeypatch):
+    monkeypatch.setenv("API_KEY", "right")
+    open_paths = {"/health", "/docs", "/redoc", "/openapi.json"}
+    assert {client.get(path).status_code for path in open_paths} == {200}
+    paths = app_module.app.openapi()["paths"]
+    assert {"/predict", "/model", "/live/recent"} <= set(paths)
+    for path in set(paths) - open_paths:
+        method = next(iter(paths[path]))
+        for headers in ({}, {"X-API-Key": "wrong"}, {"X-API-Key": "\u00e9".encode("latin-1")}):
+            # Malformed JSON: the key is checked before the body is read.
+            response = client.request(method, path, headers=headers, content="{")
+            assert response.status_code == 401
+            assert "X-API-Key" in response.json()["detail"]
+    assert client.get("/model", headers={"X-API-Key": "right"}).status_code == 200
+
+
+def test_startup_warns_only_without_a_key(monkeypatch, caplog):
+    def warnings():
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, "service.app"), TestClient(app_module.app):
+            return [record for record in caplog.records if record.name == "service.app"]
+    assert len(warnings()) == 1
+    monkeypatch.setenv("API_KEY", "right")
+    assert not warnings()

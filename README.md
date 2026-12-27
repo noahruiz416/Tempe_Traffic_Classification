@@ -61,7 +61,13 @@ uvicorn service.app:app          # docs at http://localhost:8000/docs
 ```
 Or with Docker: `docker build -t tempe-crash-risk . && docker run -p 8000:8000 tempe-crash-risk`
 
-The trained model is in `service/artifacts`, so the API works without retraining. It has no authentication, so put it behind a gateway before exposing it publicly.
+The trained model is in `service/artifacts`, so the API works without retraining.
+
+Set the environment variable `API_KEY` before exposing the API publicly. Every route except `/health` and the docs pages then needs the same value in an `X-API-Key` header, and answers 401 without it. When `API_KEY` is not set, the API is open and logs a warning at startup.
+```bash
+docker run -p 8000:8000 -e API_KEY=choose-a-long-random-value tempe-crash-risk
+curl -H "X-API-Key: choose-a-long-random-value" http://localhost:8000/model
+```
 
 | Route | Purpose |
 | --- | --- |

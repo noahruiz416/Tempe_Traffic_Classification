@@ -1,7 +1,14 @@
 """Fatal crash risk API: uvicorn service.app:app"""
+import logging
+import os
+import secrets
+from contextlib import asynccontextmanager
+
 import httpx
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Security
+from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
 
 from .data import recent_crashes, to_local_time
@@ -9,7 +16,30 @@ from .features import eligible
 from .model import FatalityModel
 
 MODEL = FatalityModel()
-app = FastAPI(title="Tempe fatal crash risk")
+OPEN_PATHS = {"/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+# The middleware checks the key. This only gives /docs its Authorize button.
+KEYED = [Security(APIKeyHeader(name="X-API-Key", auto_error=False))]
+
+
+@asynccontextmanager
+async def lifespan(app):
+    if not os.environ.get("API_KEY"):
+        logging.getLogger(__name__).warning("API_KEY is not set, so anyone can call this API")
+    yield
+
+
+app = FastAPI(title="Tempe fatal crash risk", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def require_key(request, call_next):
+    """Middleware, so that a new route is protected unless it is listed in OPEN_PATHS."""
+    expected = os.environ.get("API_KEY")
+    if expected and request.url.path not in OPEN_PATHS:
+        sent = request.headers.get("X-API-Key", "")
+        if not secrets.compare_digest(sent.encode(), expected.encode()):
+            return JSONResponse({"detail": "Missing or invalid X-API-Key header"}, 401)
+    return await call_next(request)
 
 
 class Crash(BaseModel):
@@ -46,12 +76,12 @@ def health():
     return {"status": "ok", "trained_at": MODEL.info["trained_at"]}
 
 
-@app.get("/model")
+@app.get("/model", dependencies=KEYED)
 def model():
     return MODEL.info
 
 
-@app.post("/predict")
+@app.post("/predict", dependencies=KEYED)
 def predict(crash: Crash):
     row = crash.model_dump()
     when = pd.Timestamp(row["DateTime"])
@@ -59,7 +89,7 @@ def predict(crash: Crash):
     return MODEL.score(pd.DataFrame([row]))[0]
 
 
-@app.get("/live/recent")
+@app.get("/live/recent", dependencies=KEYED)
 def recent(limit: int = Query(25, ge=1, le=200)):
     """Fetch the city's newest crash reports and score those the model covers."""
     try:
