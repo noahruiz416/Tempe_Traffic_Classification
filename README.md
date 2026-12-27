@@ -72,7 +72,7 @@ curl -H "X-API-Key: choose-a-long-random-value" http://localhost:8000/model
 | Route | Purpose |
 | --- | --- |
 | `POST /predict` | Risk for one crash, using the city's field names. See `/docs` for the fields and `/model` for the codes each one accepts. An unknown code is refused with 422 |
-| `GET /live/recent?limit=25` | Scores the city's newest crash reports, which it fetches at most every 5 minutes. Answers 502 when the city's service fails or takes over 10 seconds to respond. A crash with a code that is newer than the model is still scored, and `unknown_codes` names the field |
+| `GET /live/recent?limit=25` | Scores the city's newest crash reports, which it fetches at most every 5 minutes. Answers 502 when the city's service fails or takes over 10 seconds to respond, and tries again after a minute. A crash with a code that is newer than the model is still scored, and `unknown_codes` names the field |
 | `GET /model` | Metrics, training period, known codes and feature importance |
 | `GET /health` | Status |
 
@@ -90,7 +90,7 @@ curl -H "X-API-Key: choose-a-long-random-value" http://localhost:8000/model
 The ranges are 95% bootstrap intervals. They leave out one more source of chance: training keeps only 126 of the 45,795 nonfatal crashes, and repeating the cross-validation with other random choices moved the ROC AUC by about 0.02. `GET /model` has the current figures.
 
 ### Retrain on current data
-`python -m service.train` downloads every crash from the [city's live service](https://data.tempe.gov/datasets/0c333bd164d64d62aa0ee6f99b1ccf82_0/explore) (2012 to now), retrains, and rewrites `service/artifacts`. It takes about a minute.
+`python -m service.train` downloads every crash from the [city's live service](https://data.tempe.gov/datasets/0c333bd164d64d62aa0ee6f99b1ccf82_0/explore) (2012 to now), retrains, and rewrites `service/artifacts`. It takes a few minutes.
 
 The `Retrain` workflow does this on the 28th of each month, runs the tests and commits the new model to the default branch. You can also start it from the Actions tab. It skips the commit when the city has added nothing. It fails without replacing the model if the download is incomplete, if more than 5% of the crashes or fatal crashes have disappeared, if the severity codes contradict the fatality counts, or if ROC AUC drops by more than 0.05 or below 0.8. GitHub pauses scheduled workflows in public repositories after 60 days without activity, so re-enable it in the Actions tab if the city goes quiet. Redeploy the API to pick up a new model.
 

@@ -1,5 +1,7 @@
+import asyncio
 import json
 import logging
+import time
 from pathlib import Path
 
 import httpx
@@ -135,11 +137,39 @@ def test_recent_scores_and_marks_a_code_that_the_city_added(monkeypatch):
 @pytest.mark.parametrize("body", [
     {"error": {"code": 400}}, {"features": None}, {"features": []}, [], {"features": [{}]},
     features([{name: value for name, value in LIVE.items() if name != "Weather"}])])
-def test_recent_reports_an_outage_and_does_not_cache_it(monkeypatch, body):
+def test_recent_reports_an_outage_and_retries_after_a_minute(monkeypatch, body):
     calls = city_replies(monkeypatch, lambda params: body)
     assert client.get("/live/recent").status_code == 502
     assert client.get("/live/recent").status_code == 502
-    assert len(calls) == 2
+    assert len(calls) == 1
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: app_module._live["expires"])
+    city_replies(monkeypatch, lambda params: features([LIVE]))
+    assert client.get("/live/recent").status_code == 200
+
+
+def test_a_slow_city_service_does_not_block_the_other_routes(monkeypatch):
+    calls = []
+
+    def slow(limit):
+        calls.append(limit)
+        time.sleep(1)
+        raise httpx.ReadTimeout("slow")
+    monkeypatch.setattr(app_module, "recent_crashes", slow)
+    monkeypatch.setitem(app_module._live, "expires", 0.0)
+    # Locks belong to the event loop that first waits for them.
+    monkeypatch.setattr(app_module, "_asking", asyncio.Lock())
+
+    async def ask():
+        transport = httpx.ASGITransport(app=app_module.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as api:
+            # More than the 40 worker threads.
+            live = [asyncio.create_task(api.get("/live/recent")) for _ in range(60)]
+            await asyncio.sleep(0.1)
+            assert (await api.get("/health")).status_code == 200
+            assert not any(task.done() for task in live)
+            return [response.status_code for response in await asyncio.gather(*live)]
+    assert asyncio.run(ask()) == [502] * 60
+    assert len(calls) == 1
 
 
 def test_recent_reports_a_timeout(monkeypatch):
@@ -270,6 +300,15 @@ def test_key_protects_everything_but_health_and_docs(monkeypatch):
             assert response.status_code == 401
             assert "X-API-Key" in response.json()["detail"]
     assert client.get("/model", headers={"X-API-Key": "right"}).status_code == 200
+
+
+def test_open_paths_stay_open_behind_a_path_prefix(monkeypatch):
+    monkeypatch.setenv("API_KEY", "right")
+    prefixed = TestClient(app_module.app, root_path="/api")
+    assert prefixed.get("/api/health").status_code == 200
+    assert prefixed.get("/api/docs").status_code == 200
+    for path in ("/api/model", "/model", "/api/health/model", "/apihealth", "/api/api/health"):
+        assert prefixed.get(path).status_code == 401
 
 
 def test_key_can_have_accents(monkeypatch):

@@ -1,4 +1,5 @@
 """Fatal crash risk API: uvicorn service.app:app"""
+import asyncio
 import json
 import logging
 import os
@@ -9,6 +10,7 @@ from contextlib import asynccontextmanager
 import httpx
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Security
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from fastapi.security import APIKeyHeader
@@ -22,6 +24,7 @@ logger = logging.getLogger(__name__)
 MODEL = FatalityModel()
 MAX_LIVE = 200
 LIVE_CACHE_SECONDS = 300
+LIVE_RETRY_SECONDS = 60
 OPEN_PATHS = {"/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 # The middleware checks the key. This only gives /docs its Authorize button.
 KEYED = [Security(APIKeyHeader(name="X-API-Key", auto_error=False))]
@@ -42,7 +45,9 @@ async def require_key(request, call_next):
     """Middleware, so that a new route is protected unless it is listed in OPEN_PATHS."""
     expected = os.environ.get("API_KEY")
     # Not request.url.path: older Starlette versions let a forged Host header change it.
-    if expected and request.scope["path"] not in OPEN_PATHS:
+    # Behind a proxy, uvicorn --root-path puts the prefix in front of the path.
+    path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
+    if expected and path not in OPEN_PATHS:
         # Bytes, because compare_digest refuses text with accents. Headers arrive as Latin-1.
         sent = request.headers.get("X-API-Key", "").encode("latin-1")
         if not secrets.compare_digest(sent, expected.encode()):
@@ -118,28 +123,40 @@ def predict(crash: Crash):
 
 
 _live = {"crashes": None, "expires": 0.0}
+_asking = asyncio.Lock()
 
 
-def cached_recent_crashes():
-    """The newest crashes, fetched from the city at most once every LIVE_CACHE_SECONDS."""
-    if time.monotonic() >= _live["expires"]:
-        _live["crashes"] = recent_crashes(MAX_LIVE)
-        _live["expires"] = time.monotonic() + LIVE_CACHE_SECONDS
-    return _live["crashes"]
+async def live_crashes():
+    """The newest crashes, or None when the city's service fails.
+
+    One request at a time asks the city. The others wait without holding a worker thread, so
+    a slow city service does not block the other routes.
+    """
+    async with _asking:
+        if time.monotonic() >= _live["expires"]:
+            try:
+                crashes, keep = await run_in_threadpool(recent_crashes, MAX_LIVE), LIVE_CACHE_SECONDS
+            except (httpx.HTTPError, KeyError, ValueError) as error:
+                logger.warning("Live crashes failed: %r", error)
+                crashes, keep = None, LIVE_RETRY_SECONDS
+            _live.update(crashes=crashes, expires=time.monotonic() + keep)
+        return _live["crashes"]
 
 
 @app.get("/live/recent", dependencies=KEYED)
-def recent(limit: int = Query(25, ge=1, le=MAX_LIVE)):
+async def recent(limit: int = Query(25, ge=1, le=MAX_LIVE)):
     """Score the city's newest crash reports that the model covers.
 
     unknown_codes names the fields with a code that is newer than the model, which weakens
     the score. The next retraining learns it.
     """
-    try:
-        crashes = cached_recent_crashes().head(limit)
-    except (httpx.HTTPError, KeyError, ValueError) as error:
-        logger.warning("Live crashes failed: %r", error)
-        raise HTTPException(502, "The Tempe crash service is unavailable") from error
+    crashes = await live_crashes()
+    if crashes is None:
+        raise HTTPException(502, "The Tempe crash service is unavailable")
+    return await run_in_threadpool(score_recent, crashes.head(limit))
+
+
+def score_recent(crashes):
     covered = eligible(to_local_time(crashes, MODEL.info["utc_years"]))
     scores = MODEL.score(covered) if len(covered) else []
     return {
