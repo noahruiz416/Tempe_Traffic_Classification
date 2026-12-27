@@ -1,3 +1,4 @@
+import json
 import logging
 from pathlib import Path
 
@@ -159,20 +160,37 @@ def test_a_much_worse_model_is_not_saved():
         check_auc(info(0.89), info(0.7))
 
 
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400"])
+@pytest.mark.parametrize("field", ["Age_Drv1", "DateTime", "Weather", "typo"])
+def test_predict_rejects_values_that_json_cannot_return(field, value):
+    body = json.dumps(CRASH | {field: "@"}).replace('"@"', value)
+    response = client.post("/predict", content=body, headers={"Content-Type": "application/json"})
+    assert response.status_code == 422
+    assert "input" not in response.json()["detail"][0]
+
+
 def test_key_protects_everything_but_health_and_docs(monkeypatch):
     monkeypatch.setenv("API_KEY", "right")
     open_paths = {"/health", "/docs", "/redoc", "/openapi.json"}
     assert {client.get(path).status_code for path in open_paths} == {200}
     paths = app_module.app.openapi()["paths"]
     assert {"/predict", "/model", "/live/recent"} <= set(paths)
-    for path in set(paths) - open_paths:
-        method = next(iter(paths[path]))
-        for headers in ({}, {"X-API-Key": "wrong"}, {"X-API-Key": "\u00e9".encode("latin-1")}):
+    for path in set(paths) - open_paths | {"/unknown"}:
+        method = next(iter(paths.get(path, ["get"])))
+        for headers in ({}, {"X-API-Key": "wrong"}, {"X-API-Key": "\u00e9".encode("latin-1")},
+                        # Older Starlette versions read the path of this as /health.
+                        {"Host": "testserver/health?"}):
             # Malformed JSON: the key is checked before the body is read.
             response = client.request(method, path, headers=headers, content="{")
             assert response.status_code == 401
             assert "X-API-Key" in response.json()["detail"]
     assert client.get("/model", headers={"X-API-Key": "right"}).status_code == 200
+
+
+def test_key_can_have_accents(monkeypatch):
+    monkeypatch.setenv("API_KEY", "cl\u00e9")
+    assert client.get("/model", headers={"X-API-Key": "cl\u00e9".encode()}).status_code == 200
+    assert client.get("/model", headers={"X-API-Key": "cle"}).status_code == 401
 
 
 def test_startup_warns_only_without_a_key(monkeypatch, caplog):

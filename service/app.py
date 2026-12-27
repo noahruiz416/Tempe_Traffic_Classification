@@ -1,4 +1,5 @@
 """Fatal crash risk API: uvicorn service.app:app"""
+import json
 import logging
 import os
 import secrets
@@ -8,7 +9,8 @@ from contextlib import asynccontextmanager
 import httpx
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Security
-from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 from fastapi.security import APIKeyHeader
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, NaiveDatetime
 
@@ -39,11 +41,20 @@ app = FastAPI(title="Tempe fatal crash risk", lifespan=lifespan)
 async def require_key(request, call_next):
     """Middleware, so that a new route is protected unless it is listed in OPEN_PATHS."""
     expected = os.environ.get("API_KEY")
-    if expected and request.url.path not in OPEN_PATHS:
-        sent = request.headers.get("X-API-Key", "")
-        if not secrets.compare_digest(sent.encode(), expected.encode()):
+    # Not request.url.path: older Starlette versions let a forged Host header change it.
+    if expected and request.scope["path"] not in OPEN_PATHS:
+        # Bytes, because compare_digest refuses text with accents. Headers arrive as Latin-1.
+        sent = request.headers.get("X-API-Key", "").encode("latin-1")
+        if not secrets.compare_digest(sent, expected.encode()):
             return JSONResponse({"detail": "Missing or invalid X-API-Key header"}, 401)
     return await call_next(request)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, error):
+    """Leaves out the submitted values. Some, like NaN, cannot be sent back as JSON."""
+    detail = [{key: e[key] for key in ("type", "loc", "msg")} for e in error.errors()]
+    return Response(json.dumps({"detail": detail}), 422, media_type="application/json")
 
 
 class Crash(BaseModel):
