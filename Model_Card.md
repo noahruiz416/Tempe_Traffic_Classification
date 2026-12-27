@@ -122,3 +122,12 @@ Review section 4.2 of the [model cards paper](https://arxiv.org/abs/1810.03993).
 ## Caveats and recommendations
 - Due to the imbalanced nauture of the dataset I recommend that policy makers and model users, instead use the following model to analyze for feature importance for fatal car accidents. Our model was able to determine several features that had high importance during the learning process that could aid policy makers.
 
+## Version 2.0 (December 2026)
+The model served by the API in `service`. Same features and algorithm as 1.0, with these changes:
+- Trained on 45,921 crashes from January 2012 to May 2026, 126 of them fatal
+- Time of day uses Arizona time. Version 1.0 read UTC timestamps as local time
+- Reports a probability corrected for undersampling
+
+5-fold cross validation: recall 0.79, precision 0.012, accuracy 0.82, ROC AUC 0.89
+
+Both versions were compared on 13,519 crashes from 2021 on (48 fatal), with version 2.0 refit on earlier crashes only. ROC AUC was 0.87 for 2.0 and 0.84 for 1.0. With so few fatal crashes, that gap is uncertain.

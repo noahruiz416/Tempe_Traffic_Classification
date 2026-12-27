@@ -50,3 +50,35 @@ Dataset used for this analysis, the dataset caputures service usage for traffic 
 ### Data Dictionary:
 Description of each of the fields in the dataset, good place to start for understanding the project. This link will send you to another site that contains the data dictionary:
 - https://gis.tempe.gov/design/data-dictionary/1.08%20Crash%20Data%20(detail)/
+
+## API
+Scores a crash for fatality risk, with a model retrained on the city's current data.
+
+### Run it
+```bash
+pip install -r requirements.txt
+uvicorn service.app:app          # docs at http://localhost:8000/docs
+```
+Or with Docker: `docker build -t tempe-crash-risk . && docker run -p 8000:8000 tempe-crash-risk`
+
+The trained model is in `service/artifacts`, so the API works without retraining. It has no authentication, so put it behind a gateway before exposing it publicly.
+
+| Route | Purpose |
+| --- | --- |
+| `POST /predict` | Risk for one crash, using the city's field names. See `/docs` for the fields |
+| `GET /live/recent?limit=25` | Fetches the city's newest crash reports and scores them |
+| `GET /model` | Metrics, training period and feature importance |
+| `GET /health` | Status |
+
+- `risk_score` comes from the balanced training set, so it is not a probability. `flagged_high_risk` means 0.5 or more.
+- `estimated_fatal_probability` corrects that score to the real fatality rate. About 1 in 84 flagged crashes is fatal.
+
+### Retrain on current data
+`python -m service.train` downloads every crash from the [city's live service](https://data.tempe.gov/datasets/0c333bd164d64d62aa0ee6f99b1ccf82_0/explore) (2012 to now), retrains, and rewrites `service/artifacts`. It takes under a minute. Restart the API afterwards.
+
+### Differences from the 2022 pipeline
+- **Time of day is corrected.** The city's timestamps are UTC through 2024 and Arizona time from 2025. The 2022 model read UTC as local time, so its `time_analysis` was 7 hours off. Training now detects which years are UTC.
+- The features and model type are otherwise the same. Only crashes with two units and two known ages are covered, which leaves out single-vehicle crashes.
+
+### Tests
+`pip install pytest && python -m pytest tests`

@@ -1,0 +1,55 @@
+{
+  "metrics": {
+    "recall": 0.7937,
+    "precision": 0.0119,
+    "accuracy": 0.8186,
+    "roc_auc": 0.8919
+  },
+  "trained_at": "2026-12-27T00:50:21+00:00",
+  "source": "City of Tempe 1.08 Crash Data Report (detail)",
+  "crash_period": [
+    "2012-01-01",
+    "2026-05-01"
+  ],
+  "crashes": 45921,
+  "fatal_crashes": 126,
+  "nonfatal_kept_share": 0.002751392073370455,
+  "utc_years": [
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024
+  ],
+  "feature_importance": {
+    "Collisionmanner": 24.56,
+    "median_age": 7.83,
+    "alcohol_involved": 7.06,
+    "Unitaction_Two": 6.68,
+    "Unitaction_One": 6.21,
+    "JunctionRelation": 6.17,
+    "Violation1_Drv1": 5.63,
+    "Traveldirection_Two": 5.57,
+    "Traveldirection_One": 4.89,
+    "StreetName": 4.22,
+    "time_analysis": 4.14,
+    "Pedestrian_Involved": 3.81,
+    "Lightcondition": 3.63,
+    "Weather": 3.19,
+    "SurfaceCondition": 2.28,
+    "Violation1_Drv2": 2.03,
+    "CrossStreet": 1.56,
+    "drugs_involved": 0.29,
+    "Pedalcyclist_Involved": 0.25,
+    "Car_Involved": 0.01,
+    "Driverless": 0.0
+  }
+}
