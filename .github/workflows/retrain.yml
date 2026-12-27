@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Only the last step may push, not the downloaded packages.
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -24,6 +27,8 @@ jobs:
       - run: python -m service.train
       - run: python -m pytest -q tests
       - name: Commit the new model
+        env:
+          TOKEN: ${{ github.token }}
         run: |
           git add service/artifacts
           if git diff --cached --quiet; then
@@ -33,4 +38,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Retrain the model on current data"
-          git push
+          git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:$GITHUB_REF"
